@@ -42,30 +42,38 @@ order by total_amount desc
 
 ---4. hər bir müştərinin toplam kreditinin toplam balansina nisbətinin tapılması,kredit ödənişlərinə görə risklərin müəyyən edilməsi
 
-with customerstatus as (
-              select c.CustomerID,
-			  c.FirstName +' '+c.LastName Customer,
-			  sum(a.balance) Total_Balance,
-			  sum(l.LoanAmount) Total_Loan,
-			  count(t.TransactionID) Transaction_Count,
-			  case 
-			   when sum(a.balance)=0 then null
-			   else sum(l.LoanAmount)*1.0/sum(a.balance)  
-			  end as LoantoBalanceRatio
-			  from Customers c
-			   LEFT JOIN Accounts A ON C.CustomerID = A.CustomerID
-               LEFT JOIN Loans L ON C.CustomerID = L.CustomerID
-               LEFT JOIN Transactions T ON A.AccountID = T.AccountID
-			   group by c.CustomerID,c.FirstName,c.LastName 
+WITH customerstatus AS (
+    SELECT 
+        c.CustomerID,
+        c.FirstName + ' ' + c.LastName AS Customer,
+        SUM(a.balance) AS Total_Balance,
+        SUM(l.LoanAmount) AS Total_Loan,
+        COUNT(t.TransactionID) AS Transaction_Count,
+        CASE 
+            WHEN SUM(a.balance) = 0 THEN NULL
+            ELSE (SUM(l.LoanAmount) * 1.0 / SUM(a.balance)) 
+        END AS LoanToBalanceRatio 
+    FROM Customers c
+    LEFT JOIN Accounts A ON C.CustomerID = A.CustomerID
+    LEFT JOIN Loans L ON C.CustomerID = L.CustomerID
+    LEFT JOIN Transactions T ON A.AccountID = T.AccountID
+    GROUP BY c.CustomerID, c.FirstName, c.LastName
+),
+customer_risk AS (
+    SELECT *,
+           NTILE(3) OVER (ORDER BY LoanToBalanceRatio ASC) AS RiskBucket
+    FROM customerstatus
 )
+SELECT *,
+       CASE RiskBucket
+           WHEN 1 THEN 'low-risk'
+           WHEN 2 THEN 'medium-risk'
+           ELSE 'high-risk'
+       END AS PaymentRiskSegment,
+       FORMAT(LoanToBalanceRatio,'N2') + '%' AS LoanToBalanceRatioFormatted 
+FROM customer_risk
+ORDER BY LoanToBalanceRatio ASC;
 
-select *, NTILE(3) over (order by LoantoBalanceRatio desc) as PaymentRiskCategory,
-case 
-     when NTILE(3) over(order by LoantoBalanceRatio desc)=1 then 'high-risk'
-	 when ntile(3) over(order by LoantoBalanceRatio desc)=2 then 'medium-risk'
-	 else 'low-risk'
-	 end as PaymentRiskSegment
-from customerstatus 
 
 
 --5.en cox kredit veren 3 fillial
@@ -128,4 +136,5 @@ select BranchName,
 select  datename(month,e.HireDate) month,
         count(e.EmployeeID) count_employee
         from Employees e
+
 group by datename(month,e.HireDate)
